@@ -13,13 +13,6 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # --- Dependencies -----------------------------------------------------------
 include(FetchContent)
 
-# FTXUI terminal UI (pinned release tag)
-FetchContent_Declare(ftxui
-  GIT_REPOSITORY https://github.com/ArthurSonzogni/FTXUI.git
-  GIT_TAG        v7.0.3
-  GIT_SHALLOW    TRUE
-)
-
 # MC6809 CPU emulator (pinned commit, v0.19)
 FetchContent_Declare(mc6809
   GIT_REPOSITORY https://github.com/elmerucr/mc6809.git
@@ -34,10 +27,6 @@ FetchContent_Declare(nanogui
   GIT_SHALLOW    TRUE
 )
 
-set(FTXUI_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(FTXUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(FTXUI_BUILD_DOCS OFF CACHE BOOL "" FORCE)
-FetchContent_MakeAvailable(ftxui)
 FetchContent_MakeAvailable(nanogui)
 
 # mc6809 upstream ships no library target, so build the CPU sources here.
@@ -50,7 +39,7 @@ add_library(mc6809_core STATIC
 target_include_directories(mc6809_core PUBLIC ${mc6809_SOURCE_DIR}/src)
 target_compile_options(mc6809_core PRIVATE -O3)
 
-# --- Emulator core (shared by CLI and TUI) -----------------------------------
+# --- Emulator core (shared by CLI and GUI) -----------------------------------
 add_library(sbc_core STATIC
   src/emulator.cpp
 )
@@ -62,17 +51,6 @@ add_executable(6809sbc
   src/main.cpp
 )
 target_link_libraries(6809sbc PRIVATE sbc_core)
-
-# --- TUI ----------------------------------------------------------------------
-add_executable(6809sbc-tui
-  src/main_tui.cpp
-)
-target_link_libraries(6809sbc-tui PRIVATE
-  sbc_core
-  PRIVATE ftxui::screen
-  PRIVATE ftxui::dom
-  PRIVATE ftxui::component
-)
 
 # --- GUI ----------------------------------------------------------------------
 add_executable(6809sbc-gui
