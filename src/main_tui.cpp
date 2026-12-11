@@ -125,8 +125,9 @@ int main(int argc, char** argv)
 		std::string arg = argv[i];
 		if (arg == "--load" && i + 1 < argc) { S.load_path = argv[++i]; }
 		else if (arg == "--rom" && i + 1 < argc) { S.rom_path = argv[++i]; }
+		else if (arg == "--cap" && i + 1 < argc) { S.speed_hz = atoi(argv[++i]); }
 		else {
-			fprintf(stderr, "Usage:\n  %s --load <file[.hex|.s19|.s09|.srec]>\n  %s --rom <file.bin>\n", argv[0], argv[0]);
+			fprintf(stderr, "Usage:\n  %s --load <file[.hex|.s19|.s09|.srec]>\n  %s --rom <file.bin>\n  [--cap <Hz> initial speed cap, 0 = full]\n", argv[0], argv[0]);
 			return 1;
 		}
 	}
@@ -190,12 +191,12 @@ int main(int argc, char** argv)
 
 	std::thread worker([&] {
 		char buf[512];
-		// Speed control: the guest runs at a nominal GUEST_HZ; the worker
-		// measures how many cycles it actually executed per second and
-		// sleeps to stay under the F7/F8 cap.
-		static constexpr double GUEST_HZ = 1000000.0;
+		// Speed control: the worker measures how many cycles it actually
+		// executed per second and holds the guest to the F7/F8 cap with a
+		// deadline. Cap 0 ("full") means no throttling at all.
 		auto rate_start = std::chrono::steady_clock::now();
 		uint64_t rate_cycles = 0;
+		auto deadline = std::chrono::steady_clock::now();
 
 		while (!S.stop)
 		{
@@ -231,7 +232,7 @@ int main(int argc, char** argv)
 			uint16_t cyc = emu.step();
 
 			// Publish the measured execution rate over a one-second window.
-			++rate_cycles;
+			rate_cycles += cyc;
 			auto now = std::chrono::steady_clock::now();
 			double elapsed = std::chrono::duration<double>(now - rate_start).count();
 			if (elapsed >= 1.0)
@@ -241,14 +242,18 @@ int main(int argc, char** argv)
 				rate_cycles = 0;
 			}
 
-			// Throttle: never exceed the cap (and never run the guest
-			// faster than its nominal clock, so single-stepping stays sane).
+			// Throttle with a deadline: a per-step sleep of a microsecond
+			// budget would be rounded up by the OS timer granularity and
+			// floor the rate, so instead accumulate the owed time and only
+			// sleep when running ahead of the deadline. Cap 0 = full speed.
 			int cap = S.speed_hz.load();
-			double limit = (cap > 0) ? (double)cap : GUEST_HZ;
-			double budget = (double)cyc / limit;             // seconds this step earned
-			double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - step_begin).count();
-			if (took < budget)
-				std::this_thread::sleep_for(std::chrono::duration<double>(budget - took));
+			if (cap > 0)
+			{
+				if (now > deadline) deadline = now;  // no debt while behind
+				deadline += std::chrono::microseconds((int64_t)((double)cyc * 1000000.0 / (double)cap));
+				if (deadline > now)
+					std::this_thread::sleep_until(deadline);
+			}
 
 			{
 				std::lock_guard<std::mutex> lk(S.mu_);
