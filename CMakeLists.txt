@@ -27,15 +27,18 @@ FetchContent_Declare(mc6809
   GIT_SHALLOW    TRUE
 )
 
+# NanoGUI for cross-platform GUI (pinned commit from master)
+FetchContent_Declare(nanogui
+  GIT_REPOSITORY https://github.com/wjakob/nanogui.git
+  GIT_TAG        e9ec8a1a9861cf578d9c6e85a6420080aa715c03
+  GIT_SHALLOW    TRUE
+)
+
 set(FTXUI_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(FTXUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(FTXUI_BUILD_DOCS OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(ftxui)
-
-FetchContent_GetProperties(mc6809)
-if(NOT mc6809_POPULATED)
-  FetchContent_Populate(mc6809)
-endif()
+FetchContent_MakeAvailable(nanogui)
 
 # mc6809 upstream ships no library target, so build the CPU sources here.
 add_library(mc6809_core STATIC
@@ -69,4 +72,13 @@ target_link_libraries(6809sbc-tui PRIVATE
   PRIVATE ftxui::screen
   PRIVATE ftxui::dom
   PRIVATE ftxui::component
+)
+
+# --- GUI ----------------------------------------------------------------------
+add_executable(6809sbc-gui
+  src/main_gui.cpp
+)
+target_link_libraries(6809sbc-gui PRIVATE
+  sbc_core
+  nanogui
 )
