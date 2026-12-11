@@ -6,14 +6,19 @@ UI owns all terminal IO.
 
 Keys:
   <char>  send to emulated ACIA (input to the guest)
+  F2      reset (reload the current program/ROM and restart)
+  F3      load a program (.hex/.s19/.s09/.srec) from a path and reset
+  F4      load a ROM (.bin) from a path and reset
   F5      single-step one instruction
   Space   pause / resume the execution thread
-  q       quit
+  Up/Dn   scroll the memory pane; PgUp/PgDn page; F6 toggles PC-follow
+  q / Q   quit
 2026, Dimitar Angelov https://github.com/izne/6809sbc/
 */
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -78,85 +83,129 @@ private:
 };
 
 // ---------------------------------------------------------------------------
+// State shared between the UI thread and the execution thread. Everything the
+// worker touches (Emulator, CPU) is mutated only by the worker; the UI only
+// reads published snapshots and posts requests.
+// ---------------------------------------------------------------------------
+struct Session
+{
+	std::string load_path;      // --load argument, kept for reset/load
+	std::string rom_path;       // --rom argument, kept for reset/load
+	std::string error;          // last load error, shown in the status bar
+	bool rom_present = false;
+
+	std::mutex mu_;
+	std::atomic<bool> running{true};
+	std::atomic<bool> step_request{false};
+	std::atomic<bool> stop{false};
+	std::atomic<bool> reset_request{false};
+	CpuSnapshot snap;
+	std::string disasm_line;
+
+	// Memory pane view state (UI thread only).
+	uint16_t mem_base = 0x0000;
+	bool mem_follow = true;
+};
+
+static constexpr int MEM_ROWS = 8;    // bytes per row in the memory pane
+static constexpr int MEM_BYTES = 16;  // columns: hex bytes + ASCII gutter
+
+// ---------------------------------------------------------------------------
 
 int main(int argc, char** argv)
 {
-	std::string load_path;
-	std::string rom_path;
-	uint16_t pc_start = 0;
+	Session S;
 
 	for (int i = 1; i < argc; ++i)
 	{
 		std::string arg = argv[i];
-		if (arg == "--load" && i + 1 < argc) { load_path = argv[++i]; }
-		else if (arg == "--rom" && i + 1 < argc) { rom_path = argv[++i]; }
+		if (arg == "--load" && i + 1 < argc) { S.load_path = argv[++i]; }
+		else if (arg == "--rom" && i + 1 < argc) { S.rom_path = argv[++i]; }
 		else {
 			fprintf(stderr, "Usage:\n  %s --load <file[.hex|.s19|.s09|.srec]>\n  %s --rom <file.bin>\n", argv[0], argv[0]);
 			return 1;
 		}
 	}
 
-	bool rom_present = !rom_path.empty();
-
-	Emulator emu;
-	emu.reset_memory();
-
-	TuiAcia acia;
-	emu.set_acia_io(&acia);
-
-	if (!rom_path.empty())
+	// --- (re)initialisation, also callable from the worker thread on reset ---
+	// Loads program/ROM into the Emulator and returns the start PC.
+	auto init_emulator = [](const std::string& load_path, const std::string& rom_path,
+	                        Emulator& emu, TuiAcia& acia, std::string& err) -> uint16_t
 	{
-		if (!emu.load_bin_to_rom(rom_path))
+		err.clear();
+		emu.reset_memory();
+		emu.set_acia_io(&acia);
+
+		bool rom_present = !rom_path.empty();
+		if (rom_present && !emu.load_bin_to_rom(rom_path))
 		{
-			fprintf(stderr, "Error: failed to load ROM from '%s'\n", rom_path.c_str());
-			return 1;
+			err = "failed to load ROM '" + rom_path + "'";
+			return 0;
 		}
-	}
 
-	uint16_t first_addr = 0;
-	if (!load_path.empty())
-	{
-		bool ok;
-		std::string lower = load_path;
-		for (auto& ch : lower) ch = (char)tolower(ch);
-		auto ends = [&](const char* ext) {
-			size_t n = strlen(ext);
-			return lower.size() >= n && lower.compare(lower.size() - n, n, ext) == 0;
-		};
-		if (ends(".hex")) ok = emu.load_hex_to_ram(load_path, first_addr);
-		else if (ends(".s19") || ends(".s09") || ends(".srec")) ok = emu.load_srec_to_ram(load_path, first_addr);
-		else { fprintf(stderr, "Error: unsupported load format '%s'\n", load_path.c_str()); return 1; }
+		uint16_t first_addr = 0;
+		uint16_t pc_start = 0;
+		if (!load_path.empty())
+		{
+			bool ok;
+			std::string lower = load_path;
+			for (auto& ch : lower) ch = (char)tolower(ch);
+			auto ends = [&](const char* ext) {
+				size_t n = strlen(ext);
+				return lower.size() >= n && lower.compare(lower.size() - n, n, ext) == 0;
+			};
+			if (ends(".hex")) ok = emu.load_hex_to_ram(load_path, first_addr);
+			else if (ends(".s19") || ends(".s09") || ends(".srec")) ok = emu.load_srec_to_ram(load_path, first_addr);
+			else { err = "unsupported load format '" + load_path + "'"; return 0; }
 
-		if (!ok) { fprintf(stderr, "Error: failed to load '%s'\n", load_path.c_str()); return 1; }
-		pc_start = first_addr ? first_addr : 0x1000;
-	}
-	else
-	{
-		pc_start = emu.reset_vector();
-	}
+			if (!ok) { err = "failed to load '" + load_path + "'"; return 0; }
+			pc_start = first_addr ? first_addr : 0x1000;
+		}
+		else
+		{
+			pc_start = emu.reset_vector();
+		}
 
-	emu.init_cpu(pc_start, rom_present);
+		emu.init_cpu(pc_start, rom_present);
+		return pc_start;
+	};
 
 	// --- execution thread ----------------------------------------------------
 	// The Emulator's CPU is touched only from this thread. The UI reads a
 	// snapshot and a prebuilt disassembly line, both published under mu_.
 	// running == false means paused; F5 single-steps even while paused.
-	std::mutex mu_;
-	std::atomic<bool> running{true};
-	std::atomic<bool> step_request{false};
-	std::atomic<bool> stop{false};
-	CpuSnapshot snap;
-	std::string disasm_line;
+	Emulator emu;
+	TuiAcia acia;
+	uint16_t pc_start = init_emulator(S.load_path, S.rom_path, emu, acia, S.error);
+	S.rom_present = !S.rom_path.empty();
+	if (!S.error.empty())
+	{
+		fprintf(stderr, "Error: %s\n", S.error.c_str());
+		return 1;
+	}
 
 	std::thread worker([&] {
 		char buf[512];
-		while (!stop)
+		while (!S.stop)
 		{
+			// A reset request rebuilds the CPU before the next step. Only
+			// this thread touches the Emulator. The error string is
+			// published under mu_ so the UI never reads it mid-write.
+			if (S.reset_request.exchange(false))
+			{
+				std::string err;
+				pc_start = init_emulator(S.load_path, S.rom_path, emu, acia, err);
+				{
+					std::lock_guard<std::mutex> lk(S.mu_);
+					S.error = err;
+				}
+			}
+
 			// One step per wake: either a single-step request or, when
 			// running, one instruction of free execution.
 			bool do_step = false;
-			if (step_request.exchange(false)) do_step = true;
-			else if (running) do_step = true;
+			if (S.step_request.exchange(false)) do_step = true;
+			else if (S.running) do_step = true;
 			else { std::this_thread::sleep_for(std::chrono::milliseconds(10)); continue; }
 
 			uint16_t pc = emu.snapshot().pc;
@@ -168,9 +217,9 @@ int main(int argc, char** argv)
 			emu.step();
 
 			{
-				std::lock_guard<std::mutex> lk(mu_);
-				snap = emu.snapshot();
-				disasm_line = buf;
+				std::lock_guard<std::mutex> lk(S.mu_);
+				S.snap = emu.snapshot();
+				S.disasm_line = buf;
 			}
 		}
 	});
@@ -178,10 +227,16 @@ int main(int argc, char** argv)
 	auto screen = App::Fullscreen();
 	auto exit_closure = screen.ExitLoopClosure();
 
+	// --- load dialog state ----------------------------------------------------
+	// F3/F4 open a path prompt; the entered path is applied on Enter.
+	enum class Dialog { None, LoadProgram, LoadRom };
+	Dialog dialog = Dialog::None;
+	std::string dialog_path;
+
 	// --- UI ------------------------------------------------------------------
 	auto registers = Renderer([&] {
 		CpuSnapshot s;
-		{ std::lock_guard<std::mutex> lk(mu_); s = snap; }
+		{ std::lock_guard<std::mutex> lk(S.mu_); s = S.snap; }
 		auto hex = [](int v) { char b[8]; std::snprintf(b, sizeof(b), "0x%04X", v); return std::string(b); };
 		auto hex8 = [](int v) { char b[8]; std::snprintf(b, sizeof(b), "0x%02X", v); return std::string(b); };
 		return window(text(" Registers "), vbox({
@@ -198,7 +253,7 @@ int main(int argc, char** argv)
 
 	auto disasm = Renderer([&] {
 		std::string line;
-		{ std::lock_guard<std::mutex> lk(mu_); line = disasm_line; }
+		{ std::lock_guard<std::mutex> lk(S.mu_); line = S.disasm_line; }
 		return window(text(" Disassembly "),
 			vbox({ text(line.empty() ? "..." : line) | color(Color::Green) }) | flex);
 	});
@@ -213,20 +268,148 @@ int main(int argc, char** argv)
 			if (c == '\r') continue;  // \n already widened to \r\n above
 			escaped += c;
 		}
-		return window(text(" Terminal (ACIA) "), text(escaped) | flex);
+		// Cap the line count as well: the pane's minimum height follows its
+		// content, so a chatty guest would otherwise squeeze the status bar
+		// off the screen. Keep only the last MEM_TERM_LINES lines.
+		static constexpr int MEM_TERM_LINES = 20;
+		std::vector<std::string> lines;
+		{
+			size_t start = 0;
+			while (true) {
+				size_t nl = escaped.find('\n', start);
+				lines.push_back(escaped.substr(start, nl == std::string::npos ? std::string::npos : nl - start));
+				if (nl == std::string::npos) break;
+				start = nl + 1;
+			}
+		}
+		if (lines.size() > (size_t)MEM_TERM_LINES)
+			lines.erase(lines.begin(), lines.end() - MEM_TERM_LINES);
+		std::string shown;
+		for (size_t i = 0; i < lines.size(); ++i) {
+			if (i) shown += '\n';
+			shown += lines[i];
+		}
+		return window(text(" Terminal (ACIA) "), text(shown) | flex) | flex;
 	});
 
-	auto body = Container::Horizontal({ registers, disasm });
-	auto split = Container::Vertical({ body, terminal });
+	auto memory = Renderer([&] {
+		CpuSnapshot s;
+		{ std::lock_guard<std::mutex> lk(S.mu_); s = S.snap; }
+		if (S.mem_follow) S.mem_base = (uint16_t)(s.pc & 0xFFF0);  // follow PC, 16-byte aligned
 
-	auto ui = CatchEvent(split, [&](Event event) {
+		char head[32];
+		std::snprintf(head, sizeof(head), " Memory (%s) ", S.mem_follow ? "follow PC" : "manual");
+
+		Elements rows;
+		for (int r = 0; r < MEM_ROWS; ++r)
+		{
+			uint32_t addr = (uint32_t)S.mem_base + r * MEM_BYTES;
+			if (addr > 0xFFFF) { rows.push_back(text("")); continue; }
+
+			char line[128];
+			int n = std::snprintf(line, sizeof(line), "%04X ", addr);
+			char ascii[MEM_BYTES + 1];
+			for (int c = 0; c < MEM_BYTES; ++c)
+			{
+				uint32_t a = addr + c;
+				uint8_t b = (a <= 0xFFFF) ? emu.read8((uint16_t)a) : 0xFF;
+				n += std::snprintf(line + n, sizeof(line) - n, "%02X ", b);
+				ascii[c] = (b >= 0x20 && b < 0x7F) ? (char)b : '.';
+			}
+			ascii[MEM_BYTES] = 0;
+			std::snprintf(line + n, sizeof(line) - n, " %s", ascii);
+
+			bool at_pc = (s.pc >= addr && s.pc < addr + MEM_BYTES);
+			auto row = text(line) | color(at_pc ? Color::GreenLight : Color::GrayLight);
+			rows.push_back(at_pc ? row | bold : row);
+		}
+		return window(text(head), vbox(rows)) | size(WIDTH, EQUAL, 8 + MEM_BYTES * 3 + 2);
+	});
+
+	auto status = Renderer([&] {
+		std::string err;
+		{ std::lock_guard<std::mutex> lk(S.mu_); err = S.error; }
+		std::string state = S.running ? "RUNNING" : "PAUSED";
+		Elements bar = {
+			text(state) | color(S.running ? Color::GreenLight : Color::YellowLight) | bold,
+			text("  F2 reset  F3 load program  F4 load ROM  F5 step  Space pause  F6 follow  q quit"),
+		};
+		Elements row = { hbox(std::move(bar)) };
+		if (!err.empty())
+			row.push_back(hbox(text("  ! ") | color(Color::RedLight) | bold,
+				text(err) | color(Color::RedLight)));
+		return hbox(row) | border;
+	});
+
+	auto dialog_pane = Renderer([&] {
+		if (dialog == Dialog::None) return text("");
+		std::string title = (dialog == Dialog::LoadProgram)
+			? " Load program (Enter to load, Esc to cancel) "
+			: " Load ROM (Enter to load, Esc to cancel) ";
+		return window(text(title), vbox({
+			hbox(text(" path: "), text(dialog_path) | color(Color::GreenLight), text("_")),
+			text("Full path to a .hex/.s19/.s09/.srec program, or .bin ROM."),
+		})) | border;
+	});
+
+	auto body = Container::Horizontal({ registers, disasm, memory });
+	auto split = Container::Vertical({ body, terminal });
+	auto root = Container::Vertical({ split, status, dialog_pane });
+
+	auto ui = CatchEvent(root, [&](Event event) {
+		// Dialog mode swallows every key except its own controls.
+		if (dialog != Dialog::None)
+		{
+			if (event == Event::Escape) { dialog = Dialog::None; dialog_path.clear(); return true; }
+			if (event == Event::Return)
+			{
+				if (!dialog_path.empty())
+				{
+					if (dialog == Dialog::LoadProgram) S.load_path = dialog_path;
+					else S.rom_path = dialog_path;
+					S.reset_request = true;
+				}
+				dialog = Dialog::None;
+				dialog_path.clear();
+				return true;
+			}
+			if (event == Event::Backspace)
+			{
+				if (!dialog_path.empty()) dialog_path.pop_back();
+				return true;
+			}
+			if (event.is_character())
+			{
+				for (char c : event.character()) dialog_path += c;
+				return true;
+			}
+			return true;  // swallow everything else while the dialog is open
+		}
+
 		if ((event == Event::Character('q') || event == Event::Character('Q')) || event == Event::Escape) {
-			stop = true;
+			S.stop = true;
 			exit_closure();
 			return true;
 		}
-		if (event == Event::F5) { step_request = true; return true; }
-		if (event == Event::Character(' ')) { running = !running; return true; }
+		if (event == Event::F5) { S.step_request = true; return true; }
+		if (event == Event::Character(' ')) { S.running = !S.running; return true; }
+		if (event == Event::F2) { S.reset_request = true; return true; }
+		if (event == Event::F3) { dialog = Dialog::LoadProgram; dialog_path.clear(); return true; }
+		if (event == Event::F4) { dialog = Dialog::LoadRom; dialog_path.clear(); return true; }
+		if (event == Event::F6) { S.mem_follow = !S.mem_follow; return true; }
+		if (event == Event::ArrowUp || event == Event::ArrowDown ||
+		    event == Event::PageUp || event == Event::PageDown)
+		{
+			S.mem_follow = false;
+			int delta = 0;
+			if (event == Event::ArrowUp) delta = -MEM_BYTES;
+			else if (event == Event::ArrowDown) delta = MEM_BYTES;
+			else if (event == Event::PageUp) delta = -MEM_ROWS * MEM_BYTES;
+			else delta = MEM_ROWS * MEM_BYTES;
+			int32_t next = (int32_t)S.mem_base + delta;
+			S.mem_base = (uint16_t)(next < 0 ? 0 : (next > 0xFFF0 ? 0xFFF0 : next));
+			return true;
+		}
 		if (event.is_character()) {
 			for (char c : event.character()) acia.push_input(c);
 			return true;
@@ -236,7 +419,7 @@ int main(int argc, char** argv)
 
 	screen.Loop(ui);
 
-	stop = true;
+	S.stop = true;
 	worker.join();
 	return 0;
 }
