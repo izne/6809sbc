@@ -1,0 +1,1 @@
+/usr/bin/c++ -O3 -DNDEBUG -Wl,--dependency-file=CMakeFiles/6809sbc-tui.dir/link.d "CMakeFiles/6809sbc-tui.dir/src/main_tui.cpp.o" -o 6809sbc-tui  libsbc_core.a _deps/ftxui-build/libftxui-screen.a _deps/ftxui-build/libftxui-dom.a _deps/ftxui-build/libftxui-component.a libmc6809_core.a _deps/ftxui-build/libftxui-dom.a _deps/ftxui-build/libftxui-screen.a

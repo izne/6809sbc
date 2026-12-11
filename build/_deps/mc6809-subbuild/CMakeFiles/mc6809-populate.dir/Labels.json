@@ -1,0 +1,46 @@
+{
+	"sources" : 
+	[
+		{
+			"file" : "/home/izne/6809sbc/build/_deps/mc6809-subbuild/CMakeFiles/mc6809-populate"
+		},
+		{
+			"file" : "/home/izne/6809sbc/build/_deps/mc6809-subbuild/CMakeFiles/mc6809-populate.rule"
+		},
+		{
+			"file" : "/home/izne/6809sbc/build/_deps/mc6809-subbuild/CMakeFiles/mc6809-populate-complete.rule"
+		},
+		{
+			"file" : "/home/izne/6809sbc/build/_deps/mc6809-subbuild/mc6809-populate-prefix/src/mc6809-populate-stamp/mc6809-populate-build.rule"
+		},
+		{
+			"file" : "/home/izne/6809sbc/build/_deps/mc6809-subbuild/mc6809-populate-prefix/src/mc6809-populate-stamp/mc6809-populate-configure.rule"
+		},
+		{
+			"file" : "/home/izne/6809sbc/build/_deps/mc6809-subbuild/mc6809-populate-prefix/src/mc6809-populate-stamp/mc6809-populate-download.rule"
+		},
+		{
+			"file" : "/home/izne/6809sbc/build/_deps/mc6809-subbuild/mc6809-populate-prefix/src/mc6809-populate-stamp/mc6809-populate-install.rule"
+		},
+		{
+			"file" : "/home/izne/6809sbc/build/_deps/mc6809-subbuild/mc6809-populate-prefix/src/mc6809-populate-stamp/mc6809-populate-mkdir.rule"
+		},
+		{
+			"file" : "/home/izne/6809sbc/build/_deps/mc6809-subbuild/mc6809-populate-prefix/src/mc6809-populate-stamp/mc6809-populate-patch.rule"
+		},
+		{
+			"file" : "/home/izne/6809sbc/build/_deps/mc6809-subbuild/mc6809-populate-prefix/src/mc6809-populate-stamp/mc6809-populate-test.rule"
+		},
+		{
+			"file" : "/home/izne/6809sbc/build/_deps/mc6809-subbuild/mc6809-populate-prefix/src/mc6809-populate-stamp/mc6809-populate-update.rule"
+		}
+	],
+	"target" : 
+	{
+		"labels" : 
+		[
+			"mc6809-populate"
+		],
+		"name" : "mc6809-populate"
+	}
+}

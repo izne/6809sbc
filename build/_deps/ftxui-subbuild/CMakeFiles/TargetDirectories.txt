@@ -1,0 +1,3 @@
+/home/izne/6809sbc/build/_deps/ftxui-subbuild/CMakeFiles/ftxui-populate.dir
+/home/izne/6809sbc/build/_deps/ftxui-subbuild/CMakeFiles/edit_cache.dir
+/home/izne/6809sbc/build/_deps/ftxui-subbuild/CMakeFiles/rebuild_cache.dir

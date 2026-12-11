@@ -1,0 +1,31 @@
+_deps/sdl3-build/CMakeFiles/SDL3-static.dir/src/video/offscreen/SDL_offscreenvulkan.c.o: \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/video/offscreen/SDL_offscreenvulkan.c \
+ /usr/include/stdc-predef.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/SDL_internal.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/video/offscreen/../SDL_vulkan_internal.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/video/offscreen/.././khronos/vulkan/vulkan.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/video/offscreen/.././khronos/vulkan/vk_platform.h \
+ /usr/lib/gcc/x86_64-linux-gnu/14/include/stddef.h \
+ /usr/lib/gcc/x86_64-linux-gnu/14/include/stdint.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/video/offscreen/.././khronos/vulkan/vulkan_core.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/video/offscreen/.././khronos/vulkan/../vk_video/vulkan_video_codec_h264std.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/video/offscreen/.././khronos/vulkan/../vk_video/vulkan_video_codecs_common.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/video/offscreen/.././khronos/vulkan/../vk_video/vulkan_video_codec_h264std_encode.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/video/offscreen/.././khronos/vulkan/../vk_video/vulkan_video_codec_h264std.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/video/offscreen/.././khronos/vulkan/../vk_video/vulkan_video_codec_h265std.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/video/offscreen/.././khronos/vulkan/../vk_video/vulkan_video_codec_h265std_encode.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/video/offscreen/.././khronos/vulkan/../vk_video/vulkan_video_codec_h265std.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/video/offscreen/.././khronos/vulkan/../vk_video/vulkan_video_codec_h264std_decode.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/video/offscreen/.././khronos/vulkan/../vk_video/vulkan_video_codec_h265std_decode.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/video/offscreen/.././khronos/vulkan/../vk_video/vulkan_video_codec_av1std.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/video/offscreen/.././khronos/vulkan/../vk_video/vulkan_video_codec_av1std_decode.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/video/offscreen/.././khronos/vulkan/../vk_video/vulkan_video_codec_av1std.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/include/SDL3/SDL_vulkan.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/include/SDL3/SDL_stdinc.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/include/SDL3/SDL_error.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/include/SDL3/SDL_video.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/include/SDL3/SDL_begin_code.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/include/SDL3/SDL_close_code.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/video/offscreen/../SDL_sysvideo.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/video/offscreen/../SDL_surface_c.h \
+ /home/izne/6809sbc/build/_deps/sdl3-src/src/video/offscreen/../SDL_blit.h

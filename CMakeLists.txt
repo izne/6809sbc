@@ -27,15 +27,35 @@ FetchContent_Declare(mc6809
   GIT_SHALLOW    TRUE
 )
 
+# ImGui (pinned v1.91.5)
+FetchContent_Declare(imgui
+  GIT_REPOSITORY https://github.com/ocornut/imgui.git
+  GIT_TAG        v1.91.5
+  GIT_SHALLOW    TRUE
+)
+
+# SDL3 (pinned release-3.2.6)
+FetchContent_Declare(SDL3
+  GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+  GIT_TAG        release-3.2.6
+  GIT_SHALLOW    TRUE
+)
+
+# SDL3 options (set before MakeAvailable)
+set(SDL_VIDEO ON CACHE BOOL "" FORCE)
+set(SDL_RENDER ON CACHE BOOL "" FORCE)
+set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+set(SDL_STATIC ON CACHE BOOL "" FORCE)
+set(SDL_UNIX_CONSOLE_BUILD ON CACHE BOOL "" FORCE)
+
 set(FTXUI_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(FTXUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(FTXUI_BUILD_DOCS OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(ftxui)
 
-FetchContent_GetProperties(mc6809)
-if(NOT mc6809_POPULATED)
-  FetchContent_Populate(mc6809)
-endif()
+FetchContent_MakeAvailable(mc6809)
 
 # mc6809 upstream ships no library target, so build the CPU sources here.
 add_library(mc6809_core STATIC
@@ -46,6 +66,32 @@ add_library(mc6809_core STATIC
 )
 target_include_directories(mc6809_core PUBLIC ${mc6809_SOURCE_DIR}/src)
 target_compile_options(mc6809_core PRIVATE -O3)
+
+# ImGui + SDL3 backend --------------------------------------------------------
+FetchContent_MakeAvailable(imgui SDL3)
+
+# Build ImGui core sources
+add_library(imgui_core STATIC
+  ${imgui_SOURCE_DIR}/imgui.cpp
+  ${imgui_SOURCE_DIR}/imgui_demo.cpp
+  ${imgui_SOURCE_DIR}/imgui_draw.cpp
+  ${imgui_SOURCE_DIR}/imgui_tables.cpp
+  ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+)
+target_include_directories(imgui_core PUBLIC ${imgui_SOURCE_DIR})
+target_compile_options(imgui_core PRIVATE -O3)
+
+# Build ImGui SDL3 + SDL_Renderer backend
+add_library(imgui_backend STATIC
+  ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
+  ${imgui_SOURCE_DIR}/backends/imgui_impl_sdlrenderer3.cpp
+)
+target_include_directories(imgui_backend PUBLIC
+  ${imgui_SOURCE_DIR}
+  ${imgui_SOURCE_DIR}/backends
+)
+target_link_libraries(imgui_backend PUBLIC imgui_core SDL3::SDL3)
+target_compile_options(imgui_backend PRIVATE -O3)
 
 # --- Emulator core (shared by CLI and TUI) -----------------------------------
 add_library(sbc_core STATIC
@@ -69,4 +115,13 @@ target_link_libraries(6809sbc-tui PRIVATE
   PRIVATE ftxui::screen
   PRIVATE ftxui::dom
   PRIVATE ftxui::component
+)
+
+# --- GUI ----------------------------------------------------------------------
+add_executable(6809sbc-gui
+  src/main_gui.cpp
+)
+target_link_libraries(6809sbc-gui PRIVATE
+  sbc_core
+  imgui_backend
 )

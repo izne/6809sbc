@@ -1,0 +1,3 @@
+/home/izne/6809sbc/build/_deps/mc6809-subbuild/CMakeFiles/mc6809-populate.dir
+/home/izne/6809sbc/build/_deps/mc6809-subbuild/CMakeFiles/edit_cache.dir
+/home/izne/6809sbc/build/_deps/mc6809-subbuild/CMakeFiles/rebuild_cache.dir

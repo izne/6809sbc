@@ -1,0 +1,2 @@
+/usr/bin/ar qc libimgui_backend.a "CMakeFiles/imgui_backend.dir/_deps/imgui-src/backends/imgui_impl_sdl3.cpp.o" "CMakeFiles/imgui_backend.dir/_deps/imgui-src/backends/imgui_impl_sdlrenderer3.cpp.o"
+/usr/bin/ranlib libimgui_backend.a

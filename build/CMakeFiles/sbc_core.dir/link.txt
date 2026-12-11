@@ -1,0 +1,2 @@
+/usr/bin/ar qc libsbc_core.a CMakeFiles/sbc_core.dir/src/emulator.cpp.o
+/usr/bin/ranlib libsbc_core.a
