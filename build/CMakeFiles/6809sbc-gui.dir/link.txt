@@ -1,1 +1,0 @@
-/usr/bin/c++ -O3 -DNDEBUG -pthread -Wl,--dependency-file=CMakeFiles/6809sbc-gui.dir/link.d "CMakeFiles/6809sbc-gui.dir/src/main_gui.cpp.o" -o 6809sbc-gui  libsbc_core.a libimgui_backend.a libmc6809_core.a libimgui_core.a _deps/sdl3-build/libSDL3.a -lm

@@ -1,2 +1,0 @@
-/usr/bin/ar qc libimgui_core.a "CMakeFiles/imgui_core.dir/_deps/imgui-src/imgui.cpp.o" "CMakeFiles/imgui_core.dir/_deps/imgui-src/imgui_demo.cpp.o" "CMakeFiles/imgui_core.dir/_deps/imgui-src/imgui_draw.cpp.o" "CMakeFiles/imgui_core.dir/_deps/imgui-src/imgui_tables.cpp.o" "CMakeFiles/imgui_core.dir/_deps/imgui-src/imgui_widgets.cpp.o"
-/usr/bin/ranlib libimgui_core.a

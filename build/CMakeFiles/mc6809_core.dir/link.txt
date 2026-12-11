@@ -1,2 +1,0 @@
-/usr/bin/ar qc libmc6809_core.a "CMakeFiles/mc6809_core.dir/_deps/mc6809-src/src/mc6809.cpp.o" "CMakeFiles/mc6809_core.dir/_deps/mc6809-src/src/mc6809_addressing_modes.cpp.o" "CMakeFiles/mc6809_core.dir/_deps/mc6809-src/src/mc6809_disassembler.cpp.o" "CMakeFiles/mc6809_core.dir/_deps/mc6809-src/src/mc6809_instructions.cpp.o"
-/usr/bin/ranlib libmc6809_core.a
