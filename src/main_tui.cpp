@@ -11,6 +11,7 @@ Keys:
   F4      load a ROM (.bin) from a path and reset
   F5      single-step one instruction
   Space   pause / resume the execution thread
+  F7      cycle execution speed cap; F8 back to full speed
   Up/Dn   scroll the memory pane; PgUp/PgDn page; F6 toggles PC-follow
   q / Q   quit
 2026, Dimitar Angelov https://github.com/izne/6809sbc/
@@ -26,6 +27,7 @@ Keys:
 #include <string>
 #include <thread>
 
+#include <ftxui/component/animation.hpp>
 #include <ftxui/component/component.hpp>
 #include <ftxui/component/event.hpp>
 #include <ftxui/component/screen_interactive.hpp>
@@ -99,8 +101,10 @@ struct Session
 	std::atomic<bool> step_request{false};
 	std::atomic<bool> stop{false};
 	std::atomic<bool> reset_request{false};
+	std::atomic<int> speed_hz{0};   // execution cap in cycles/sec; 0 = full speed
 	CpuSnapshot snap;
 	std::string disasm_line;
+	std::atomic<double> measured_cps{0};  // cycles/sec measured by the worker
 
 	// Memory pane view state (UI thread only).
 	uint16_t mem_base = 0x0000;
@@ -186,6 +190,13 @@ int main(int argc, char** argv)
 
 	std::thread worker([&] {
 		char buf[512];
+		// Speed control: the guest runs at a nominal GUEST_HZ; the worker
+		// measures how many cycles it actually executed per second and
+		// sleeps to stay under the F7/F8 cap.
+		static constexpr double GUEST_HZ = 1000000.0;
+		auto rate_start = std::chrono::steady_clock::now();
+		uint64_t rate_cycles = 0;
+
 		while (!S.stop)
 		{
 			// A reset request rebuilds the CPU before the next step. Only
@@ -199,6 +210,8 @@ int main(int argc, char** argv)
 					std::lock_guard<std::mutex> lk(S.mu_);
 					S.error = err;
 				}
+				rate_start = std::chrono::steady_clock::now();
+				rate_cycles = 0;
 			}
 
 			// One step per wake: either a single-step request or, when
@@ -214,7 +227,28 @@ int main(int argc, char** argv)
 			if (emu.disassemble_ok() && n + used < (int)sizeof(buf) - 1) buf[n + used] = 0;
 			else std::snprintf(buf + n, sizeof(buf) - n - 1, "???");
 
-			emu.step();
+			auto step_begin = std::chrono::steady_clock::now();
+			uint16_t cyc = emu.step();
+
+			// Publish the measured execution rate over a one-second window.
+			++rate_cycles;
+			auto now = std::chrono::steady_clock::now();
+			double elapsed = std::chrono::duration<double>(now - rate_start).count();
+			if (elapsed >= 1.0)
+			{
+				S.measured_cps = (double)rate_cycles / elapsed;
+				rate_start = now;
+				rate_cycles = 0;
+			}
+
+			// Throttle: never exceed the cap (and never run the guest
+			// faster than its nominal clock, so single-stepping stays sane).
+			int cap = S.speed_hz.load();
+			double limit = (cap > 0) ? (double)cap : GUEST_HZ;
+			double budget = (double)cyc / limit;             // seconds this step earned
+			double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - step_begin).count();
+			if (took < budget)
+				std::this_thread::sleep_for(std::chrono::duration<double>(budget - took));
 
 			{
 				std::lock_guard<std::mutex> lk(S.mu_);
@@ -327,12 +361,34 @@ int main(int argc, char** argv)
 	});
 
 	auto status = Renderer([&] {
+		// Keep redrawing while the UI is up so the measured rate and the
+		// memory pane update without a keypress.
+		animation::RequestAnimationFrame();
 		std::string err;
-		{ std::lock_guard<std::mutex> lk(S.mu_); err = S.error; }
+		double cps;
+		int cap;
+		{
+			std::lock_guard<std::mutex> lk(S.mu_);
+			err = S.error;
+			cps = S.measured_cps.load();
+			cap = S.speed_hz.load();
+		}
 		std::string state = S.running ? "RUNNING" : "PAUSED";
+
+		char rate[64];
+		if (cps > 0) std::snprintf(rate, sizeof(rate), "%.0f cps", cps);
+		else std::snprintf(rate, sizeof(rate), "-- cps");
+		char capstr[32];
+		if (cap > 0) std::snprintf(capstr, sizeof(capstr), "cap %d Hz", cap);
+		else std::snprintf(capstr, sizeof(capstr), "cap full");
+
 		Elements bar = {
 			text(state) | color(S.running ? Color::GreenLight : Color::YellowLight) | bold,
-			text("  F2 reset  F3 load program  F4 load ROM  F5 step  Space pause  F6 follow  q quit"),
+			text("  ") | color(Color::GrayLight),
+			text(rate) | color(Color::CyanLight),
+			text("  ") | color(Color::GrayLight),
+			text(capstr) | color(cap > 0 ? Color::YellowLight : Color::GrayLight),
+			text("  |  F2 reset  F3 load program  F4 load ROM  F5 step  Space pause  F6 follow  F7/F8 speed  q quit"),
 		};
 		Elements row = { hbox(std::move(bar)) };
 		if (!err.empty())
@@ -397,6 +453,18 @@ int main(int argc, char** argv)
 		if (event == Event::F3) { dialog = Dialog::LoadProgram; dialog_path.clear(); return true; }
 		if (event == Event::F4) { dialog = Dialog::LoadRom; dialog_path.clear(); return true; }
 		if (event == Event::F6) { S.mem_follow = !S.mem_follow; return true; }
+		if (event == Event::F7 || event == Event::F8)
+		{
+			// Speed caps to cycle through with F7; F8 jumps back to full.
+			static const int caps[] = { 0, 1000000, 500000, 100000, 50000, 10000, 5000, 1000 };
+			static constexpr int NCAPS = sizeof(caps) / sizeof(caps[0]);
+			if (event == Event::F8) { S.speed_hz = 0; return true; }
+			int cur = S.speed_hz.load();
+			int idx = 0;
+			for (int i = 0; i < NCAPS; ++i) if (caps[i] == cur) { idx = i; break; }
+			S.speed_hz = caps[(idx + 1) % NCAPS];
+			return true;
+		}
 		if (event == Event::ArrowUp || event == Event::ArrowDown ||
 		    event == Event::PageUp || event == Event::PageDown)
 		{
