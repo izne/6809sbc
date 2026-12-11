@@ -101,6 +101,7 @@ struct Session
 	std::atomic<bool> step_request{false};
 	std::atomic<bool> stop{false};
 	std::atomic<bool> reset_request{false};
+	std::atomic<bool> halted{false};    // program ended (PC reached 0xFFFF)
 	std::atomic<int> speed_hz{0};   // execution cap in cycles/sec; 0 = full speed
 	CpuSnapshot snap;
 	std::string disasm_line;
@@ -213,6 +214,8 @@ int main(int argc, char** argv)
 				}
 				rate_start = std::chrono::steady_clock::now();
 				rate_cycles = 0;
+				S.halted = false;
+				S.running = true;
 			}
 
 			// One step per wake: either a single-step request or, when
@@ -223,6 +226,17 @@ int main(int argc, char** argv)
 			else { std::this_thread::sleep_for(std::chrono::milliseconds(10)); continue; }
 
 			uint16_t pc = emu.snapshot().pc;
+
+			// Program end: without a ROM the SWI vector is all 0xFF, so a
+			// finished program's SWI lands the PC at 0xFFFF and further
+			// steps would execute filler bytes. Stop instead (like the CLI).
+			if (pc == 0xFFFF)
+			{
+				S.halted = true;
+				S.running = false;
+				continue;
+			}
+
 			int n = std::snprintf(buf, sizeof(buf), "%04x ", pc);
 			uint16_t used = emu.disassemble(buf + n, sizeof(buf) - n - 1, pc);
 			if (emu.disassemble_ok() && n + used < (int)sizeof(buf) - 1) buf[n + used] = 0;
@@ -372,13 +386,15 @@ int main(int argc, char** argv)
 		std::string err;
 		double cps;
 		int cap;
+		bool halted;
 		{
 			std::lock_guard<std::mutex> lk(S.mu_);
 			err = S.error;
 			cps = S.measured_cps.load();
 			cap = S.speed_hz.load();
+			halted = S.halted.load();
 		}
-		std::string state = S.running ? "RUNNING" : "PAUSED";
+		std::string state = halted ? "HALTED" : (S.running ? "RUNNING" : "PAUSED");
 
 		char rate[64];
 		if (cps > 0) std::snprintf(rate, sizeof(rate), "%.0f cps", cps);
